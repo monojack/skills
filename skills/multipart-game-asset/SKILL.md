@@ -1,22 +1,30 @@
 ---
 name: multipart-game-asset
-description: Plan, create, recover, and validate independently editable 3D game asset components from concept art or existing meshes. Use for multipart characters, armor, articulated props, detachable or swappable equipment, rig-ready topology, and the Tripo Studio H3.5/P2.0 reference-first character tutorial, including topology, two-pass texturing, Blender assembly, rigging and engine handoff. Not needed for ordinary single-piece props.
+description: Plan, create, recover and validate independently editable 3D game assets from artwork or existing meshes. Use for fixed or customizable characters, clothing and armor swaps, articulated props, modular systems, hybrid modeling, or the Tripo Studio H3.5/P2.0 character workflow. Skip simple one-piece props.
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # Multipart game assets
 
-Build the intended object, not just a convincing image of it. A single file can contain many objects; separate material slots or disconnected islands alone do not prove that functional parts can move, deform, or be swapped. Preserve editability and validate the actual assembled asset.
+Build the functions the brief requires. Distinguish editable source parts from independently moving or swappable runtime parts. Verify the assembled asset in use. Material slots and disconnected islands alone cannot establish that it works.
 
-This skill complements provider-specific skills and game-engine workflows; it does not replace them. Tripo, paid services, a particular renderer, and any engine toolkit are optional. Respect the project's chosen style, target platforms, fidelity and performance requirements; do not assume a workstation, a universal polygon count, or a particular technique. Check current official documentation and available tool capabilities when choosing methods.
+## Start with the requested scope
 
-## Select the workflow
+- When the user asks only for an explanation, review or preview, provide it and stop there. Honor explicit limits on reuse, rigs, tools and later work. Feedback and approval of a single property do not approve a stage.
+- For production, check the [design record and dependencies](references/production-planning.md) before extraction and update the record at each decision. Fixed assemblies can use the assembled concept. Establish a reusable body, chassis or module interface independently and fit dependent pieces to it.
+- For interchangeable characters, follow [character foundations](references/character-foundation.md) before detailed outfit work and [wardrobe compatibility](references/wardrobe-system.md) when planning or validating swaps.
+- Apply the [review checkpoints](references/approval-workflow.md) at the relevant stages. Respect prior decisions and scoped waivers. Keep design, permission to share inputs, and spending authority separate.
 
-Before extracting parts, read [foundation, modeling and approval planning](references/production-planning.md). Identify the asset's intended use and dependencies. For parts that depend on a reusable body, chassis or module interface, establish that foundation independently first; make dependent parts fit it, not the reverse. Fixed assemblies can start from the assembled design. Plan the best modeling method per part, including direct DCC work, existing authorized geometry and generated geometry where suitable.
+## Choose a workflow
 
-**For a new multipart asset from reference artwork using Tripo Studio, use [the asset-creation guide recipe](references/tripo-character-guide.md) for provider-generated parts.** Read it with [the Studio tool adapter](references/tripo-studio.md). When the user requests exact reproduction of the Tripo H3.5/P2.0 guide, retain its sequence, model choices, UVs and two texture passes; propose any departure transparently and obtain approval before changing that scope. Otherwise a planned hybrid route is a first-class option: use appropriate DCC or authorized existing geometry for suitable components, and the guide recipe for selected Tripo parts. Show the planned method and costs before generation. Never silently skip a prescribed pass, merge functional parts or change provider to work around an entitlement gap. Where the guide is silent, use the validation guidance.
+Choose a [modeling method for each part](references/modeling-strategy.md). Share a scale, rest pose and editable assembly across methods.
 
-Use [the general multipart workflow](references/general-workflow.md) for existing meshes, direct DCC parts in hybrid assemblies, static props, other providers or approved adaptations. Neither route forces subscriptions, specific anatomical splits, or runtime features on unrelated assets.
+- **New assets from artwork using Tripo Studio.** Read the [character recipe](references/tripo-character-guide.md) and [Studio adapter](references/tripo-studio.md) together. Use the recipe for the Tripo components. Preserve the prescribed sequence, model choices, UVs and both texture passes. For an exact tutorial request, obtain approval before any departure, including substituting local work. Report capability gaps before changing route.
+- **Direct modeling, existing meshes, static props, other providers or approved adaptations.** Follow the [general workflow](references/general-workflow.md) for those parts, including the local parts of a hybrid assembly.
 
-**For both routes:** when preparing component references, read [registered reference and assembly fit](references/reference-registration.md). Check the actual completed isolated-object views (not only the masks), including surfaces revealed by removing adjacent parts; then obtain the user's approval of the complete newly extracted component split before any 3D generation by default. Follow the [approval checkpoints and decision record](references/production-planning.md#approval-checkpoints-and-decision-record): for foundation-dependent assets, approve the independent foundation design first, then the split/plan and the actual untextured fit before dependent finish work. Ask for explicit approval at each applicable gate unless waived; criticism, a question or a request for a revision/preview is not approval. If human validation is explicitly waived, validate autonomously within the authorized scope. Check actual untextured part fit before paid texturing. Understand the requested motion and visual reference, record intended named functional parts, preserve a common scale/rest pose and separate editable source, and check the actual geometry, UV/materials, rig, poses and exchange files. Read [validation and pilot checks](references/validation.md). Confirm the account's plan, permitted inputs, export access and estimated credits before any authorized paid stage; no automatic chargeable retries. Do not claim a live generation or engine check unless it actually ran. Scope is asset creation, refinement, rigging where relevant, and delivery/engine verification. Scene construction and cinematics belong to other workflows.
+## Shared checks
+
+When preparing component references, follow [registration and assembly fit](references/reference-registration.md). Inspect isolated surfaces revealed by removal as well as the reassembly. By default, obtain approval of the complete split for the agreed stage in one batch before creating its meshes.
+
+Check current official documentation and available tools. Respect the project's platform, fidelity and performance targets. Verify plan, inputs, export access, estimates and authorization before paid work. No automatic chargeable retries. Validate the real untextured fit before finish work. Follow [validation and pilot checks](references/validation.md) for geometry, UVs, materials, motion, exchange and target-engine checks in scope. Report what actually ran and what remains unverified. Keep scene construction and cinematics separate.
