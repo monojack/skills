@@ -10,6 +10,20 @@ Register the images in a common design frame: camera direction/projection, share
 
 Create a part manifest with stable semantic IDs (for example left shoulder pauldron, right shoulder pauldron, torso garment, undersuit), fixed/rigid/deforming/swappable role, parent or skeleton, dimensions, attachment landmarks and intended clearance, expected view list and any occlusion/uncertainty. A garment under armor and a continuous skin mesh are not arbitrary rigid fragments. Mark which components have separate source and runtime identity.
 
+### Sensible view defaults by component
+
+Choose views **per part**, not one blanket rule for the entire character. These are starting recommendations; adapt to the intended art style, prominence, shape complexity, visibility in gameplay and attachment/rigging requirements.
+
+| Part | Recommended starting point | Why |
+| --- | --- | --- |
+| Prominent/hero head or likeness-sensitive face | Multiview (front, profile, rear; both sides if asymmetric) | Profile, jaw, ears and skull shape materially affect silhouette and character identity. |
+| Simple stylized head with uncomplicated silhouette | Single clear view | Extra views may not add useful constraints; escalate if identity, asymmetry or hidden shapes matter. |
+| Hair | Multiview | Back and side silhouette, volume and hairline must match the head; it may wrap differently around the skull. |
+| Armor, articulated plates and complex clothing | Multiview (front, rear and side views as appropriate) | Back detailing, seams, thickness, openings, attachment points and joint clearance cannot reliably be inferred from the front alone. |
+| Small, simple accessories or clearly understood symmetric props | Single clear view | Additional views are usually unnecessary unless hidden backs or mating surfaces are important. |
+
+Use reliable existing views before synthesizing more. The agent should classify the parts, include the chosen view count and reason in the part manifest, and group any worthwhile exceptions or missing-view decisions into one concise proposal for the user rather than asking separately for every part. Proceed autonomously with available references and the agreed scope/budget. Ask before generating missing views when that would materially affect the design, incur unapproved charges, or require authorization for another tool. Do not invent extra views merely to satisfy the table, and do not treat an insufficient single view as acceptable just because the part's class usually uses one. Recheck generated views against the registered full asset before sending them for 3D generation.
+
 ## B. Extract, preserve, and complete
 
 Use the available approved workflow: Studio Character Extraction/cutout, Codex's [official imagegen skill](https://github.com/openai/skills/blob/main/skills/.system/imagegen/SKILL.md), an equivalent image-editing tool in Claude, or a deterministic local mask/crop tool. For visible pixels prefer masks derived from the approved original rather than regenerated artwork. Segmentation tools identify visible regions, but cannot supply hidden surfaces. Review and correct masks by semantic part, including thin edges, cutouts, hair strands, gaps and neighboring geometry. Coordinate software is used for cropping, compositing, measurements and alpha extraction; use image-editing/generative tools only for necessary design completion or visual edits.
