@@ -1,6 +1,6 @@
 # Tripo Studio adapter
 
-Use only when Tripo is selected or otherwise authorized. This reference describes the current MCP contracts; the [guide recipe](tripo-character-guide.md) governs sequencing and mandatory passes. The alternative route below applies only to existing meshes or explicitly requested adaptations.
+Use only when Tripo is selected or otherwise authorized. This reference describes the current MCP contracts; the [guide recipe](tripo-character-guide.md) governs sequencing and mandatory passes. The alternative route below applies to existing meshes or approved adaptations. For a mixed DCC/provider asset, apply these provider steps only to the parts assigned to Tripo by the approved [production plan](production-planning.md).
 
 ## Read the current contract
 

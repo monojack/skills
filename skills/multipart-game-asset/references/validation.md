@@ -14,6 +14,8 @@ A disconnected-island split in Blender can recover existing separate shells (Edi
 
 ## DCC checks and evidence
 
+For assets with reusable foundations, verify the approved physical scale, proportions, landmarks and mating interfaces on the actual untextured foundation before fitting dependents. For customizable characters, check the body without equipment, consistent head/body transition, neutral and representative poses, and the absence of permanent geometry or shading from removable garments. Compare measured dimensions against the approved specification; compatible parts must conform to that base. Follow [interchangeable component checks](production-planning.md#interchangeable-components-and-outfit-compatibility) and record actual tested combinations, gaps and unresolved limitations. A generic avatar, blockout or approved illustration is not evidence that the final asset fits.
+
 For reference-driven multipart assets, retain [registered reference preparation and early gray fit](reference-registration.md) evidence before the material pass. Repeat fit checks on the final textured and rigged assembly; do not substitute a 2D collage or a successful tool result for actual mesh alignment.
 
 - Save an editable scene and reload it without silently using stale texture paths. Retain high-detail sources and original files. Verify textures are packed or relative and actually accessible.
