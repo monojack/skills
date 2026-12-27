@@ -2,7 +2,7 @@
 name: multipart-game-asset
 description: Plan, create, recover, and validate independently editable 3D game asset components from concept art or existing meshes. Use for multipart characters, armor, articulated props, detachable or swappable equipment, rig-ready topology, and the Tripo Studio H3.5/P2.0 reference-first character tutorial, including topology, two-pass texturing, Blender assembly, rigging and engine handoff. Not needed for ordinary single-piece props.
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 # Multipart game assets
