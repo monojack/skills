@@ -6,7 +6,7 @@ Use for existing geometry, a non-Tripo route, or a requested adaptation of the T
 
 Inspect the concept, available views, gameplay and intended animation. If artwork exists, use its shape language, proportions, materials and construction as the visual target; do not invent a different style. Missing views are design hypotheses, not evidence. If no artwork exists, establish a coherent visual direction and useful reference views before detail work, according to the brief.
 
-Make a compact part manifest. Each intentional part needs a stable name, reference/crop, role (fixed, rigid-moving, deforming, detachable/swappable), intended parent or skeleton, dimensions/rest pose, mating surfaces or pivot, proposed modeling route, and a concrete acceptance pose/action. Record which parts must remain separate in the editable DCC source and which must be separate at runtime. Start with the hardest joint/interface or a representative part plus its neighbor.
+When creating multipart assets from artwork, follow [registered reference preparation](reference-registration.md) stages A–C. Make a compact part manifest. Each intentional part needs a stable name, reference/crop, role (fixed, rigid-moving, deforming, detachable/swappable), intended parent or skeleton, dimensions/rest pose, mating surfaces or pivot, proposed modeling route, and a concrete acceptance pose/action. Record which parts must remain separate in the editable DCC source and which must be separate at runtime. Start with the hardest joint/interface or a representative part plus its neighbor.
 
 Split only where there is an actual modeling, material, animation or gameplay reason. Preserve a coherent deforming body around joints; do not generate separate rigid limbs for a skinned character merely to get more meshes. Armor over a bending joint may require its own articulation, deformation, or clearance. Static decoration can belong to a larger mesh.
 
@@ -24,7 +24,7 @@ If using Tripo Studio, read [references/tripo-studio.md](tripo-studio.md) for th
 
 Export or import intermediate parts into the DCC (Blender Python/headless or interactive tools as appropriate). Establish a common unit scale, axes, rest pose and reliable transforms from reference landmarks or an assembly blockout, not independent auto-centered model proportions. Name objects and data; check actual topology, normals, disconnected or intersecting geometry, missing backs, mating interfaces, silhouette and pivots. Repair how parts fit before paying for final materials. Keep source geometry so the assembly can be corrected.
 
-Render the assembled gray model from comparable angles and inspect wireframes near important joints. Review missing/invented details, gaps, silhouette and clearance; iterate only on the offending parts. When rigging, prioritize actual edge flow and deformation over a quad percentage. Match density to visible detail and target needs rather than the maximum supported count.
+Follow the [early 3D fit checkpoint](reference-registration.md#d-early-3d-fit-checkpoint-before-material-charges) before final texture spending. Render the assembled gray model from comparable angles and inspect wireframes near important joints. Review missing/invented details, gaps, silhouette and clearance; iterate only on the offending parts. When rigging, prioritize actual edge flow and deformation over a quad percentage. Match density to visible detail and target needs rather than the maximum supported count.
 
 ## 4. Finish surface and motion
 
