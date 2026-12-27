@@ -1,6 +1,6 @@
 # General multipart workflow
 
-Use for existing geometry, a non-Tripo route, or a requested adaptation of the Tripo tutorial. Do not use this instead of the primary guide recipe when exact adherence is requested.
+Use for existing geometry, direct DCC work, non-Tripo routes and approved adaptations. For hybrid projects, keep the guide recipe for the parts assigned to Tripo.
 
 ## 1. Design the parts before generating meshes
 
@@ -8,13 +8,13 @@ Apply [foundation, modeling and approval planning](production-planning.md) first
 
 Inspect the concept, available views, gameplay and intended animation. If artwork exists, use its shape language, proportions, materials and construction as the visual target; do not invent a different style. Missing views are design hypotheses, not evidence. If no artwork exists, establish a coherent visual direction and useful reference views before detail work, according to the brief.
 
-When creating multipart assets from artwork, follow [registered reference preparation](reference-registration.md) stages A–C. Make a compact part manifest. Each intentional part needs a stable name, reference/crop, role (fixed, rigid-moving, deforming, detachable/swappable), intended parent or skeleton, dimensions/rest pose, mating surfaces or pivot, proposed modeling route, and a concrete acceptance pose/action. Record which parts must remain separate in the editable DCC source and which must be separate at runtime. Start with the hardest joint/interface or a representative part plus its neighbor.
+When creating multipart assets from artwork, follow [registered reference preparation](reference-registration.md) stages A–C. Make a compact part manifest. Each intentional part needs a stable name, reference/crop, role (fixed, rigid-moving, deforming, detachable/swappable), intended parent or skeleton, dimensions/rest pose, mating surfaces or pivot, proposed modeling route, and a concrete acceptance pose/action. Record which parts must remain separate in the editable DCC source and which must be separate at runtime. After the [applicable review](approval-workflow.md), prove the foundation and test the hardest interface with a representative neighbor.
 
 Split only where there is an actual modeling, material, animation or gameplay reason. Preserve a coherent deforming body around joints; do not generate separate rigid limbs for a skinned character merely to get more meshes. Armor over a bending joint may require its own articulation, deformation, or clearance. Static decoration can belong to a larger mesh.
 
 ## 2. Choose a route per part
 
-Treat hybrid production as a normal planning option. Assign only the operations a component actually needs, with a reason supported by its intended fidelity, geometry, fit, deformation, editability and cost. Follow [per-part modeling decisions](production-planning.md#per-part-modeling-decisions); verify the intended outputs and separate estimates for local and chargeable work. Exact tutorial requests still require approval for deviations.
+Treat hybrid production as a normal planning option. Assign only the operations a component actually needs, with a reason supported by its intended fidelity, geometry, fit, deformation, editability and cost. Follow [per-part modeling decisions](modeling-strategy.md). Verify the intended outputs and separate estimates for local and chargeable work. Exact tutorial requests still require approval for deviations.
 
 - Reuse suitable, authorized existing assets or repair the current mesh first. For an existing monolith, inspect its object hierarchy and disconnected islands on a copy before buying another generation. Connected geometry may need semantic segmentation or manual reconstruction.
 - Model dimension-sensitive mechanisms, interfaces, recurring pieces, and simple shapes directly when that yields better control.
@@ -30,17 +30,19 @@ Export or import intermediate parts into the DCC (Blender Python/headless or int
 
 For foundation-dependent assets, validate the actual foundation geometry before committing to dependent fits. A later piece that does not fit is corrected against that foundation; do not distort approved geometry to rescue a failed accessory. Follow the [early 3D fit checkpoint](reference-registration.md#d-early-3d-fit-checkpoint-before-material-charges) before final texture spending. Render the assembled gray model from comparable angles and inspect wireframes near important joints. Review missing/invented details, gaps, silhouette and clearance; iterate only on the offending parts. When rigging, prioritize actual edge flow and deformation over a quad percentage. Match density to visible detail and target needs rather than the maximum supported count.
 
+Apply the [untextured assembly review](approval-workflow.md) where applicable before finish work.
+
 ## 4. Finish surface and motion
 
 Finalize topology and UVs before final texture work. Bake detail from matching high-resolution sources where useful; generated normal maps alone are not evidence of high-to-low baking. Retain the UV set used by final maps. If a provider modifies geometry, transforms, UVs or rigging, verify those before adopting its output; otherwise transfer only compatible maps to the approved mesh. Use the project's material style and correct map color spaces, normal conventions and channel packing. Inspect textures and seams in neutral and representative lighting.
 
-Create or reuse one compatible skeleton for a deforming character, with intentional weights and a shared rest pose. Attach fixed rigid pieces, pivots or sockets appropriately rather than skinning them across bending joints. Use auto-rigging only where the actual asset is eligible and inspect its output; do not auto-rig each separate clothing plate into an unrelated skeleton. Verify neutral and gameplay-relevant extreme poses, shared skeleton compatibility and any required swap or articulation. For interchangeable outfits or equipment, follow the [compatibility checks](production-planning.md#interchangeable-components-and-outfit-compatibility) across representative coverage, configurations and movement. Keep differently modeled parts in the same rig and material/scale conventions as applicable. Fix visible clipping, weight gaps and distorted seams; document intentional intersections.
+When rigging is in scope, use one authorized, compatible skeleton for a deforming character with intentional weights and a shared rest pose. Attach rigid pieces at the appropriate pivots or sockets. Check auto-rig eligibility and inspect the output. Avoid unrelated skeletons for individual clothing pieces. Verify neutral and gameplay-relevant extreme poses, shared skeleton compatibility and any required swap or articulation. For interchangeable outfits or equipment, follow the [compatibility checks](wardrobe-system.md) across representative coverage, configurations and movement. Keep differently modeled parts in the same rig and material/scale conventions as applicable. Fix visible clipping, weight gaps and distorted seams; document intentional intersections.
 
 ## 5. Deliver and verify the actual asset
 
 Read [references/validation.md](validation.md) for acceptance examples, DCC/engine roundtrip checks, and the live pilot protocol.
 
-Save editable named DCC objects, meshes, skeleton/pivots, source references and linked texture dependencies; export appropriate exchange files and animation(s) as requested. Verify the actual imported hierarchy, transforms, triangle-equivalent counts, UVs/materials, skeleton/weights and representative motion. A static asset does not need a character rig. A shared FBX that imports as one skeletal asset may be fine for a fixed outfit, but not when gameplay requires separately swappable components.
+Apply the [appearance review](approval-workflow.md) when required. Save editable named DCC objects, meshes, applicable skeleton or pivots, source references and linked texture dependencies. Export exchange files and animation as requested. Verify the actual imported hierarchy, transforms, triangle-equivalent counts, UVs/materials, skeleton/weights and representative motion. A static asset does not need a character rig. A shared FBX that imports as one skeletal asset may be fine for a fixed outfit, but not when gameplay requires separately swappable components.
 
 If an engine target is requested, validate the actual imported asset and a representative runtime interaction or animation, respecting that project's import settings and optimization decisions. Look at representative rendered frames, not just build success. Do not describe a DCC-only result as engine-verified. If a stage cannot be run, report that stage as unverified, with the evidence needed to finish.
 
