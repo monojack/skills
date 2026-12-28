@@ -18,9 +18,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "agent-messaging" / "scripts"
-THREAD = "01a2bc7a-2c34-7b43-ba8c-17abac378d87"
-SESSION = "ea2a2815-e8aa-4484-b0e4-533f3dffb6c6"
-OTHER_SESSION = "11111111-2222-3333-4444-555555555555"
+THREAD = "00000000-0000-4000-8000-000000000001"
+SESSION = "00000000-0000-4000-8000-000000000002"
+OTHER_SESSION = "00000000-0000-4000-8000-000000000003"
 BODY = '    it\'s "quoted" $HOME `date` $(whoami) \\n & <b>\nline two'
 SAFEST = ("read-only", "user", "on-request")
 HOOK = ".codex/hooks/agent_messaging.py"
@@ -375,7 +375,7 @@ def test_unconfirmed_delivery_is_reported(work, config):
 def test_background_session_and_short_code_are_fine(work):
     work.configure(
         sessions=[work.session(kind="background")],
-        sent_to="Main [7c498c]",
+        sent_to="Main [abc123]",
         relay_exit=1,
     )
     assert work.run("codex", "send", "claude", SESSION).returncode == 0
