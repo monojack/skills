@@ -48,7 +48,7 @@ A new conversation makes sense when a separate piece of work would otherwise hol
 Before you open one, check what is already running in the project, and don't start work that overlaps with it. Tell the new conversation:
 
 - what to do, and how to check the result
-- which files it may change. Conversations in the same folder can overwrite each other's work. In a git project, you can give it a separate worktree: create one, then run `open` from inside it.
+- which files it may change. Conversations in the same folder can overwrite each other's work. In a git project, you can give it a separate worktree: create one, then run `open` from inside it. A Codex thread opened this way still appears under the project in its app, and is told to work in the worktree.
 
 It appears in its app before the work starts.
 

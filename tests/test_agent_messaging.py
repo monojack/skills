@@ -412,7 +412,25 @@ def test_worktrees_are_one_project(work, worktree):
     assert work.run("claude", "send", "codex", THREAD, folder=worktree).returncode == 0
 
 
-def test_opening_from_a_worktree_works_there(work, worktree):
+@pytest.mark.parametrize("options", [["--can-edit"], []])
+def test_codex_thread_for_a_worktree_stays_in_the_project(work, worktree, options):
+    result = work.run(
+        "claude", "open", "codex", "--name", "Task", *options, folder=worktree
+    )
+    assert result.returncode == 0, result.stderr
+    args = work.new_threads[0]
+    assert args[args.index("-C") + 1] == str(work.project)
+    assert args.count("--add-dir") == len(options)
+    if options:
+        assert args[args.index("--add-dir") + 1] == str(worktree)
+    assert f"Work in the git worktree {worktree}," in work.queued[0]
+    assert BODY in work.queued[0]
+
+
+def test_worktree_without_a_project_folder_is_used_directly(work):
+    bare, worktree = work.folder("bare"), work.root / "worktree"
+    git(bare, "init", "-q", "--bare")
+    git(bare, "worktree", "add", "-q", "--orphan", worktree)
     assert (
         work.run(
             "claude", "open", "codex", "--name", "Task", folder=worktree
@@ -421,6 +439,7 @@ def test_opening_from_a_worktree_works_there(work, worktree):
     )
     args = work.new_threads[0]
     assert args[args.index("-C") + 1] == str(worktree)
+    assert "git worktree" not in work.queued[0]
 
 
 def test_other_folders_are_other_projects(work, worktree):
@@ -462,6 +481,8 @@ def test_open_codex(work):
         ("codex", "queue"),
     ]
     assert BODY in work.queued[0]
+    assert "worktree" not in work.queued[0]
+    assert "--add-dir" not in work.new_threads[0]
     assert "quoted" not in str(work.new_threads)
     assert not list(work.project.iterdir())
 

@@ -39,12 +39,16 @@ To reopen a thread, run `open -g "codex://threads/<thread ID>"`.
 
 The script reads the opener's current settings from the local conversation history of Claude or Codex. That format isn't documented. If it can't be read or holds settings that the script doesn't know, the new conversation gets the safest settings and asks the user. Custom rules and extra folders aren't carried over.
 
+## Codex threads in git worktrees
+
+The Codex app shows a thread under its project only if the thread was opened in the project folder. So when you run `open codex` from inside a worktree, the script opens the thread in the project folder, gives it write access to the worktree if it may edit files, and tells it to work there. The sandbox doesn't stop it from changing the project folder as well.
+
 ## How the hook works
 
 The hook (`.codex/hooks/agent_messaging.py`) runs after tool calls in this project's Codex threads. If `.codex/agent-messaging/<thread ID>.md` holds a change that Codex hasn't confirmed, it alerts that thread, at most every 10 seconds. The alert is fixed text and never includes the change itself.
 
 - It can't wake an idle thread. A script that makes several calls may finish them first.
-- It reaches only threads that work in the folder where it was set up. In subfolders and other worktrees it does nothing.
+- It reaches only threads that were opened in the folder where it was set up. In threads opened in a subfolder or a worktree it does nothing.
 - Confirming means that Codex has read the change, not that it has followed it.
 - A change that arrives after a turn's last tool call shows up in the thread's next turn. The file says when it was sent.
 - If the hook changes, for example after an update of this skill, run `setup` again. The user then has to trust it again.

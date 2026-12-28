@@ -146,34 +146,49 @@ def same_project(folder: str, project: Path) -> bool:
     return project_key(Path(folder)) == project_key(project)
 
 
-def project_key(folder: Path) -> tuple:
-    folder = folder.resolve()
-    # Inherited GIT_ settings could point both checks at some other repository.
+def git(folder: Path, *args: str) -> list:
+    """Return the lines git prints about a folder, or none if it can't tell."""
+    # Inherited GIT_ settings could point it at some other repository.
     env = {k: v for k, v in clean_env().items() if not k.startswith("GIT_")}
     try:
-        git = subprocess.run(
+        result = subprocess.run(
             check=False,
-            args=[
-                "git",
-                "-C",
-                str(folder),
-                "rev-parse",
-                "--path-format=absolute",
-                "--show-toplevel",
-                "--git-common-dir",
-            ],
+            args=["git", "-C", str(folder), *args],
             capture_output=True,
             text=True,
             env=env,
             timeout=10,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return "folder", folder
-    lines = git.stdout.splitlines()
+        return []
+    return result.stdout.splitlines() if result.returncode == 0 else []
+
+
+def project_key(folder: Path) -> tuple:
+    folder = folder.resolve()
+    lines = git(
+        folder,
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--git-common-dir",
+    )
     # Only the top of a worktree counts. Separate projects can sit in one repository, such as a home folder.
-    if git.returncode == 0 and len(lines) == 2 and Path(lines[0]).resolve() == folder:
+    if len(lines) == 2 and Path(lines[0]).resolve() == folder:
         return "repository", Path(lines[1]).resolve()
     return "folder", folder
+
+
+def main_folder(folder: Path) -> Path:
+    """Return the project folder that a git worktree belongs to, or the folder itself."""
+    key = project_key(folder)
+    # Git always lists the main folder first.
+    listed = git(folder, "worktree", "list", "--porcelain")
+    if key[0] == "repository" and listed:
+        main = Path(listed[0].removeprefix("worktree ")).resolve()
+        if project_key(main) == key:
+            return main
+    return folder
 
 
 def ask_codex(method: str, params: dict) -> dict | None:
@@ -477,8 +492,15 @@ def codex_permissions(args: argparse.Namespace) -> dict:
 
 
 def open_codex(args: argparse.Namespace) -> None:
-    message = build_message(args, read_body())
+    body = read_body()
     own = codex_permissions(args)
+    # The Codex app shows a thread under its project only if it was opened in the project folder.
+    folder, extra = main_folder(args.project), []
+    if folder != args.project:
+        body = f"Work in the git worktree {args.project}, not in the folder this thread was opened in.\n\n{body}"
+        if own["sandbox"] == "workspace-write":
+            extra = ["--add-dir", str(args.project)]
+    message = build_message(args, body)
     result = run(
         [
             "codex",
@@ -494,8 +516,9 @@ def open_codex(args: argparse.Namespace) -> None:
             "--skip-git-repo-check",
             "-c",
             "notify=[]",
+            *extra,
             "-C",
-            str(args.project),
+            str(folder),
             introduction(args),
         ]
     )
