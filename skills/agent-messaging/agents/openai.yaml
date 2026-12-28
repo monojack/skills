@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Messaging"
+  short_description: "Connect Claude and Codex conversations"
+  default_prompt: "Use $agent-messaging to set up messaging between Claude and Codex in this project."
