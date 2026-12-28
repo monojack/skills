@@ -44,7 +44,7 @@ The script reads the opener's current settings from the local conversation histo
 The hook (`.codex/hooks/agent_messaging.py`) runs after tool calls in this project's Codex threads. If `.codex/agent-messaging/<thread ID>.md` holds a change that Codex hasn't confirmed, it alerts that thread, at most every 10 seconds. The alert is fixed text and never includes the change itself.
 
 - It can't wake an idle thread. A script that makes several calls may finish them first.
-- It reaches only threads that work in the folder where it was set up, not in other worktrees.
+- It reaches only threads that work in the folder where it was set up. In subfolders and other worktrees it does nothing.
 - Confirming means that Codex has read the change, not that it has followed it.
 - A change that arrives after a turn's last tool call shows up in the thread's next turn. The file says when it was sent.
 - If the hook changes, for example after an update of this skill, run `setup` again. The user then has to trust it again.

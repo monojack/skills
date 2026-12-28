@@ -15,7 +15,6 @@ import pty
 import re
 import secrets
 import select
-import shlex
 import stat
 import subprocess
 import sys
@@ -673,20 +672,23 @@ def change(args: argparse.Namespace) -> None:
 # Setup
 
 
-def codex_command(project: Path) -> str:
-    """Tie the hook to the script's contents, so an edited script needs fresh trust."""
-    script = project / CODEX_HOOK
-    line = shlex.quote(
-        f"{hashlib.sha256((HOOKS / CODEX_HOOK.name).read_bytes()).hexdigest()}  {script}"
-    )
-    return f"echo {line} | /usr/bin/shasum -a 256 -c --status && /usr/bin/python3 -I {shlex.quote(str(script))}"
+def codex_command(digest: str) -> str:
+    """Build the hook's command. It has no absolute path, so it says nothing about this Mac.
+
+    Codex runs hooks in the thread's folder. Where the script is missing, the command does
+    nothing. The digest ties it to the script's contents, so an edited script doesn't run.
+    """
+    check = f'echo "{digest}  {CODEX_HOOK}" | /usr/bin/shasum -a 256 -c --status'
+    run_hook = f"/usr/bin/python3 -I {CODEX_HOOK}"
+    return f"/bin/sh -c '[ ! -f {CODEX_HOOK} ] || {{ {check} && {run_hook}; }}'"
 
 
-def hook_entries(project: Path) -> dict:
+def hook_entries() -> dict:
     """What each settings file should contain: settings path -> (script path, event, group)."""
+    digest = hashlib.sha256((HOOKS / CODEX_HOOK.name).read_bytes()).hexdigest()
     codex_hook = {
         "type": "command",
-        "command": codex_command(project),
+        "command": codex_command(digest),
         "timeout": 5,
         "statusMessage": "Checking for a change from Claude",
     }
@@ -695,7 +697,7 @@ def hook_entries(project: Path) -> dict:
 
 def check_paths(project: Path) -> None:
     """Refuse to touch files that aren't ours, or folders that lead out of the project."""
-    for path, (script, _, _) in hook_entries(project).items():
+    for path, (script, _, _) in hook_entries().items():
         for item in (path, script, CHANGES):
             if (project / item).resolve() != project / item:
                 fail(
@@ -723,13 +725,18 @@ def load_settings(path: Path) -> dict:
     return settings
 
 
-def without_our_hook(settings: dict, event: str, script: Path, project: Path) -> list:
+def without_our_hook(settings: dict, event: str) -> list:
     """Return the event's groups without our hook, leaving everyone else's alone."""
-    ours = f" && /usr/bin/python3 -I {shlex.quote(str(project / script))}"
+    # Any digest counts, so that a newer version replaces an older one.
+    ours = re.compile(
+        re.escape(codex_command("DIGEST")).replace("DIGEST", "[0-9a-f]{64}")
+    )
     groups = []
     for group in settings.get("hooks", {}).get(event, []):
         others = [
-            h for h in group.get("hooks", []) if not h.get("command", "").endswith(ours)
+            h
+            for h in group.get("hooks", [])
+            if not ours.fullmatch(h.get("command", ""))
         ]
         if others or not group.get("hooks"):
             groups.append({**group, "hooks": others} if "hooks" in group else group)
@@ -738,7 +745,7 @@ def without_our_hook(settings: dict, event: str, script: Path, project: Path) ->
 
 def setup_problems(project: Path) -> list:
     problems = []
-    for path, (script, event, group) in hook_entries(project).items():
+    for path, (script, event, group) in hook_entries().items():
         installed = project / script
         if (
             not installed.exists()
@@ -757,9 +764,9 @@ def codex_trust(project: Path) -> str:
         return "unknown"
     for folder in answer.get("result", {}).get("data", []):
         for hook in folder.get("hooks", []):
-            if hook.get("sourcePath") == str(
-                project / CODEX_SETTINGS
-            ) and f"/{CODEX_HOOK}" in json.dumps(hook):
+            if hook.get("sourcePath") == str(project / CODEX_SETTINGS) and str(
+                CODEX_HOOK
+            ) in json.dumps(hook):
                 return (
                     hook.get("trustStatus", "unknown")
                     if hook.get("enabled", True)
@@ -774,12 +781,12 @@ def setup(args: argparse.Namespace) -> None:
         fail("Run this from a project folder, not your home folder.")
     # Check everything before changing anything.
     check_paths(project)
-    entries = hook_entries(project)
+    entries = hook_entries()
     all_settings = {path: load_settings(project / path) for path in entries}
     for path, (script, event, group) in entries.items():
         write_file(project / script, (HOOKS / script.name).read_text(encoding="utf-8"))
         settings = all_settings[path]
-        groups = without_our_hook(settings, event, script, project) + [group]
+        groups = without_our_hook(settings, event) + [group]
         settings["hooks"] = {**settings.get("hooks", {}), event: groups}
         write_file(
             project / path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
@@ -831,11 +838,11 @@ def check(args: argparse.Namespace) -> None:
 
 def remove(args: argparse.Namespace) -> None:
     check_paths(args.project)
-    entries = hook_entries(args.project)
+    entries = hook_entries()
     all_settings = {path: load_settings(args.project / path) for path in entries}
     for path, (script, event, _) in entries.items():
         settings, file = all_settings[path], args.project / path
-        if groups := without_our_hook(settings, event, script, args.project):
+        if groups := without_our_hook(settings, event):
             settings["hooks"][event] = groups
         else:
             settings.get("hooks", {}).pop(event, None)

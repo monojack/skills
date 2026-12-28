@@ -5,6 +5,8 @@ Stand-ins replace the claude, codex and open commands, so no real app or account
 
 import fcntl
 import json
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -242,7 +244,7 @@ class Workspace:
             }
         )
 
-    def hook(self, command="ls", thread=THREAD, **fields):
+    def hook(self, command="ls", thread=THREAD, folder=None, **fields):
         return subprocess.run(
             ["/bin/zsh", "-c", self.hook_command()],
             input=self.tool_call(command, thread, **fields),
@@ -250,6 +252,7 @@ class Workspace:
             capture_output=True,
             text=True,
             timeout=30,
+            cwd=folder or self.project,
         )
 
     def confirm(self, receipt=None):
@@ -719,6 +722,7 @@ def test_slow_hook_cannot_bring_back_an_older_change(ready):
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
+            cwd=ready.project,
         )
         slow.stdin.write(ready.tool_call())
         slow.stdin.close()
@@ -787,6 +791,40 @@ def test_setup_is_repeatable_and_touches_only_codex_files(work):
     assert [path.name for path in work.project.iterdir()] == [".codex"]
 
 
+def test_settings_hold_no_personal_paths(ready):
+    settings = (ready.project / ".codex/hooks.json").read_text()
+    assert str(ready.root) not in settings
+    assert str(ready.home) not in settings
+    assert str(SCRIPTS) not in settings
+
+
+def test_hook_works_in_a_copy_of_the_project(ready):
+    copy = ready.root / "copy"
+    shutil.copytree(ready.project, copy)
+    (copy / ".codex/agent-messaging" / f"{THREAD}.md").write_text(
+        f"Change\n\nReceipt: {'a' * 16}\n"
+    )
+    assert str(copy) in ready.hook(folder=copy).stdout
+    assert not ready.hook().stdout
+
+
+def test_hook_does_nothing_where_it_is_not_installed(ready):
+    ready.run("claude", "change", THREAD)
+    subfolder = ready.folder(f"{ready.project.name}/sub")
+    for folder in (subfolder, ready.home):
+        result = ready.hook(folder=folder)
+        assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+def test_an_older_version_is_replaced(ready):
+    file = ready.project / ".codex/hooks.json"
+    current = file.read_text()
+    digest = re.search("[0-9a-f]{64}", current)[0]
+    file.write_text(current.replace(digest, "0" * 64))
+    ready.run("claude", "setup")
+    assert file.read_text() == current
+
+
 def test_edited_hook_is_noticed_and_does_not_run(ready):
     script = ready.project / HOOK
     script.write_text(script.read_text() + "\n# edited\n")
@@ -819,7 +857,7 @@ def test_remove_leaves_nothing_behind(ready):
     [
         "python3 .codex/hooks/deploy_agent_messaging.py",
         f"cat {HOOK}",
-        f"echo x && /usr/bin/python3 -I /elsewhere/{HOOK}",
+        f"echo x && /usr/bin/python3 -I {HOOK}",
     ],
 )
 def test_other_hooks_survive(work, command):

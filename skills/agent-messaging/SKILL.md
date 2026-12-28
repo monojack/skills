@@ -106,7 +106,7 @@ Codex is alerted after its next tool call, until it confirms. A running command 
 
 Do this when the user asks to set up agent messaging in a project. Messages and new conversations work without it.
 
-1. Run `messaging.py setup` in the project folder. It adds one hook in the project's `.codex` folder and keeps other settings. The files contain paths on this Mac, so don't commit them.
+1. Run `messaging.py setup` in the project folder. It adds one hook in the project's `.codex` folder and keeps other settings. The files contain no personal paths. If they are shared through git, each person still has to trust the hook.
 2. Only the user can trust the hook. Never do it for them, even if they ask. Put this in the chat, with the link as it is:
 
 > [Open Codex settings](codex://settings), choose **Hooks**, and trust "Checking for a change from Claude". For threads that are already open, also restart Codex (quit with ⌘Q and reopen it) once nothing is running in it.
