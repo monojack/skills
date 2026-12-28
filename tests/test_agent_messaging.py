@@ -1,19 +1,21 @@
-"""Run from the repo root with uv run --with pytest pytest -q tests/test_agent_messaging.py.
+"""Run from the repo root with uv run --with pytest --with websockets pytest -q tests/test_agent_messaging.py.
 
-Stand-ins replace the claude, codex and open commands, so no real app or account is used.
+Stand-ins replace the claude and codex commands and Codex's shared server, so no real app or account is used.
 """
 
-import fcntl
 import json
-import re
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.server import unix_serve
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "darwin", reason="the skill supports macOS only"
@@ -25,7 +27,7 @@ SESSION = "00000000-0000-4000-8000-000000000002"
 OTHER_SESSION = "00000000-0000-4000-8000-000000000003"
 BODY = '    it\'s "quoted" $HOME `date` $(whoami) \\n & <b>\nline two'
 SAFEST = ("read-only", "user", "on-request")
-HOOK = ".codex/hooks/agent_messaging.py"
+TURN = "00000000-0000-4000-8000-000000000004"
 
 STAND_IN = r"""#!/usr/bin/python3
 import json, os, sys
@@ -36,8 +38,6 @@ state = Path(os.environ["STAND_IN_STATE"])
 config = json.loads((state / "config.json").read_text())
 if sys.stdin.isatty():
     stdin = ""
-elif args[:1] == ["app-server"]:
-    stdin = "".join(sys.stdin.readline() for _ in range(3))
 else:
     stdin = sys.stdin.read()
 with open(state / "calls", "a") as calls:
@@ -48,25 +48,6 @@ with open(state / "calls", "a") as calls:
 
 def say(event):
     print(json.dumps(event), flush=True)
-
-
-def app_server():
-    if config.get("silent"):
-        return
-    request = json.loads(stdin.splitlines()[2])
-    if request["method"] == "thread/read":
-        thread = {"cwd": config.get("thread_folder", config["project"])}
-        say({"id": 2, "error": {}} if config.get("unknown_thread") else {"id": 2, "result": {"thread": thread}})
-    else:
-        hook = {"sourcePath": config["project"] + "/.codex/hooks.json", "enabled": config.get("enabled", True),
-                "command": "/.codex/hooks/agent_messaging.py", "trustStatus": config.get("trust", "untrusted")}
-        say({"id": 2, "result": {"data": [{"hooks": [hook]}]}})
-
-
-def new_thread():
-    say({"type": "thread.started", "thread_id": config["new_thread"]})
-    say({"type": "item.completed", "item": {"type": "agent_message", "text": config.get("answer", "ready")}})
-    say({"type": config.get("turn_end", "turn.completed")})
 
 
 def relay():
@@ -80,15 +61,12 @@ def relay():
             {"type": "tool_result", "tool_use_id": str(number), "content": json.dumps(result)}]}})
 
 
-if name == "open":
-    sys.exit(config.get("open_exit", 0))
-elif name == "codex" and args[0] == "queue":
+if name == "codex" and args[0] == "queue":
     sys.exit(config.get("queue_exit", 0))
-elif name == "codex" and args[0] == "app-server":
-    app_server()
 elif name == "codex":
-    new_thread()
-    sys.exit(config.get("exec_exit", 0))
+    assert args == ["app-server", "daemon", "start"], args
+    say({"status": "running", "socketPath": config["socket"]})
+    sys.exit(config.get("server_exit", 0))
 elif args[0] == "agents":
     print(json.dumps(config.get("sessions", [])))
 elif args[0] == "--desktop":
@@ -102,6 +80,84 @@ else:
 """
 
 
+class FakeServer:
+    """Codex's shared server, as far as the skill uses it. The library speaks the protocol independently."""
+
+    def __init__(self, work):
+        self.work, self.requests = work, []
+        # The path of a socket has to be short.
+        self.folder = Path(tempfile.mkdtemp(dir="/tmp"))
+        self.path = self.folder / "socket"
+        self.server = unix_serve(self.serve, str(self.path))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        shutil.rmtree(self.folder)
+
+    def serve(self, connection):
+        try:
+            for text in connection:
+                request = json.loads(text)
+                self.requests.append(request)
+                if "id" in request:
+                    self.answer(connection, request)
+        except ConnectionClosed:
+            pass
+
+    def answer(self, connection, request):
+        config, method = self.work.config, request["method"]
+        if method == config.get("silent_on"):
+            connection.close()
+            return
+        # News and pings can arrive at any time, and a long answer can come in parts.
+        connection.send(
+            json.dumps({"method": "thread/status/changed", "params": {"id": 1}})
+        )
+        connection.ping()
+        if method in config.get("refuses", {}):
+            answer = {"error": {"code": -1, "message": config["refuses"][method]}}
+        else:
+            answer = {"result": self.result(config, method, request["params"])}
+        text = json.dumps(
+            {"id": request["id"], **answer, "padding": "ä" * config.get("padding", 0)}
+        )
+        middle = len(text) // 2
+        connection.send([text[:middle], text[middle:]])
+
+    def result(self, config, method, params):
+        if method == "thread/read":
+            states = config.get("states", ["idle"])
+            asked = sum(r["method"] == "thread/read" for r in self.requests)
+            status = {"type": states[min(asked, len(states)) - 1]}
+            folder = config.get("thread_folder", config["project"])
+            return {
+                "thread": {
+                    "id": params["threadId"],
+                    "cwd": folder,
+                    "status": status,
+                    "path": config.get("history"),
+                }
+            }
+        if method == "thread/turns/list":
+            return {"data": [{"id": TURN}]}
+        if method == "thread/start":
+            kinds = {
+                "read-only": "readOnly",
+                "workspace-write": "workspaceWrite",
+                "danger-full-access": "dangerFullAccess",
+            }
+            return {
+                "thread": {"id": THREAD},
+                "sandbox": {
+                    "type": config.get("actual_sandbox") or kinds[params["sandbox"]]
+                },
+                "approvalPolicy": params["approvalPolicy"],
+                "approvalsReviewer": params["approvalsReviewer"],
+            }
+        return {}
+
+
 class Workspace:
     """A project folder, a home folder and stand-ins for the apps' commands."""
 
@@ -111,9 +167,10 @@ class Workspace:
         self.home = self.folder("home")
         self.state = self.folder("state")
         self.commands = self.folder("commands")
-        for name in ("claude", "codex", "open"):
+        for name in ("claude", "codex"):
             (self.commands / name).write_text(STAND_IN)
             (self.commands / name).chmod(0o755)
+        self.server = FakeServer(self)
         self.configure()
 
     def folder(self, name):
@@ -123,9 +180,14 @@ class Workspace:
 
     def configure(self, **config):
         """Set how the stand-ins behave, and forget earlier calls."""
-        config = {"project": str(self.project), "new_thread": THREAD, **config}
-        (self.state / "config.json").write_text(json.dumps(config))
+        self.config = {
+            "project": str(self.project),
+            "socket": str(self.server.path),
+            **config,
+        }
+        (self.state / "config.json").write_text(json.dumps(self.config))
         (self.state / "calls").write_text("")
+        self.server.requests.clear()
 
     def run(self, agent, *args, body=BODY, folder=None, session=SESSION, env=None):
         own_ids = {
@@ -171,9 +233,21 @@ class Workspace:
     def new_sessions(self):
         return [call["args"] for call in self.calls if "--session-id" in call["args"]]
 
+    def asked(self, method):
+        """Return what the skill asked Codex's shared server for."""
+        return [r["params"] for r in self.server.requests if r["method"] == method]
+
     @property
-    def new_threads(self):
-        return [call["args"] for call in self.calls if call["args"][:1] == ["exec"]]
+    def steered(self):
+        return [params["input"][0]["text"] for params in self.asked("turn/steer")]
+
+    @property
+    def started(self):
+        return [params["input"][0]["text"] for params in self.asked("turn/start")]
+
+    @property
+    def nothing_sent(self):
+        return not (self.steered or self.started or self.queued)
 
     def session(self, **fields):
         return {
@@ -186,15 +260,8 @@ class Workspace:
         }
 
     def thread_permissions(self):
-        args = self.new_threads[0]
-        policy = next(
-            arg.split('"')[1] for arg in args if arg.startswith("approval_policy=")
-        )
-        return (
-            args[args.index("--sandbox") + 1],
-            args[args.index("--approvals-reviewer") + 1],
-            policy,
-        )
+        (params,) = self.asked("thread/start")
+        return params["sandbox"], params["approvalsReviewer"], params["approvalPolicy"]
 
     def session_mode(self):
         args = self.new_sessions[0]
@@ -215,61 +282,18 @@ class Workspace:
         )
         return path
 
-    # The hook
-
-    @property
-    def change_file(self):
-        return self.project / f".codex/agent-messaging/{THREAD}.md"
-
-    @property
-    def state_file(self):
-        return self.change_file.with_suffix(".json")
-
-    @property
-    def receipt(self):
-        return self.change_file.read_text().strip()[-16:]
-
-    def hook_command(self):
-        settings = json.loads((self.project / ".codex/hooks.json").read_text())
-        return settings["hooks"]["PostToolUse"][-1]["hooks"][0]["command"]
-
-    @staticmethod
-    def tool_call(command="ls", thread=THREAD, **fields):
-        return json.dumps(
-            {
-                "session_id": thread,
-                "tool_name": "Bash",
-                "tool_input": {"command": command},
-                **fields,
-            }
-        )
-
-    def hook(self, command="ls", thread=THREAD, folder=None, **fields):
-        return subprocess.run(
-            ["/bin/zsh", "-c", self.hook_command()],
-            input=self.tool_call(command, thread, **fields),
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            cwd=folder or self.project,
-        )
-
-    def confirm(self, receipt=None):
-        return self.hook(f"echo 'change received {receipt or self.receipt}'")
+    def turns(self, *events):
+        """Write a thread's history, and return its path for configure()."""
+        path = self.root / "thread.jsonl"
+        path.write_text("".join(json.dumps(event) + "\n" for event in events))
+        return str(path)
 
 
 @pytest.fixture
 def work(tmp_path):
-    return Workspace(tmp_path)
-
-
-@pytest.fixture
-def ready(work):
-    """A project with the hook set up and trusted."""
-    work.configure(trust="trusted")
-    assert work.run("claude", "setup").returncode == 0
-    return work
+    workspace = Workspace(tmp_path)
+    yield workspace
+    workspace.server.close()
 
 
 def codex_turn(sandbox, reviewer, policy, **details):
@@ -287,14 +311,85 @@ def user_message(mode, **fields):
 # Sending
 
 
-def test_claude_to_codex(work):
+MESSAGE = f"Message from Claude session {SESSION}, sent with the agent-messaging skill\n\n{BODY}\n"
+
+
+def test_idle_thread_starts_on_the_message(work):
     result = work.run("claude", "send", "codex", THREAD)
     assert result.returncode == 0, result.stderr
-    assert work.queued == [
-        f"Message from Claude session {SESSION}, sent with the agent-messaging skill\n\n{BODY}\n"
-    ]
+    assert work.started == [MESSAGE]
+    assert not work.steered and not work.queued
     assert not list(work.project.iterdir())
     assert not any(call["leaked"] for call in work.calls)
+
+
+def test_working_thread_is_steered(work):
+    work.configure(states=["active"])
+    result = work.run("claude", "send", "codex", THREAD)
+    assert result.returncode == 0, result.stderr
+    assert work.steered == [MESSAGE]
+    assert work.asked("turn/steer")[0]["expectedTurnId"] == TURN
+    assert not work.started and not work.queued
+    assert "Steered" in result.stdout
+
+
+def test_turn_that_ends_meanwhile_does_not_lose_the_message(work):
+    work.configure(states=["active", "idle"], refuses={"turn/steer": "no active turn"})
+    assert work.run("claude", "send", "codex", THREAD).returncode == 0
+    assert work.started == [MESSAGE]
+
+
+def test_turn_that_cannot_be_steered_queues_the_message(work):
+    work.configure(states=["active"], refuses={"turn/steer": "not steerable"})
+    result = work.run("claude", "send", "codex", THREAD)
+    assert result.returncode == 0, result.stderr
+    assert work.queued == [MESSAGE]
+    assert not work.started
+    assert "not steerable" in result.stdout
+
+
+def test_thread_outside_the_cli_gets_a_queued_message(work):
+    work.configure(states=["notLoaded"])
+    result = work.run("claude", "send", "codex", THREAD)
+    assert result.returncode == 0, result.stderr
+    assert work.queued == [MESSAGE]
+    assert not work.steered and not work.started
+    assert f"codex resume {THREAD}" in result.stdout
+    work.configure(states=["notLoaded"], queue_exit=1)
+    assert work.run("claude", "send", "codex", THREAD).returncode != 0
+
+
+@pytest.mark.parametrize("size", [100, 300, 70000])
+def test_long_messages_and_answers_arrive_whole(work, size):
+    work.configure(padding=size)
+    body = "ä" * size
+    assert work.run("claude", "send", "codex", THREAD, body=body).returncode == 0
+    assert work.started[0].split("\n\n", 1)[1] == body + "\n"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [{"server_exit": 1}, {"silent_on": "initialize"}, {"socket": "/tmp/nothing-here"}],
+)
+def test_unreachable_server_is_reported(work, config):
+    work.configure(**config)
+    result = work.run("claude", "send", "codex", THREAD)
+    assert result.returncode != 0
+    assert "shared server" in result.stderr
+    assert work.nothing_sent
+
+
+def test_stop(work):
+    work.configure(states=["active"])
+    assert work.run("claude", "stop", THREAD).returncode == 0
+    assert work.asked("turn/interrupt") == [{"threadId": THREAD, "turnId": TURN}]
+    work.configure()
+    assert "isn't working" in work.run("claude", "stop", THREAD).stdout
+    work.configure(states=["notLoaded"])
+    assert work.run("claude", "stop", THREAD).returncode != 0
+    work.configure(states=["active"], thread_folder="/tmp")
+    assert work.run("claude", "stop", THREAD).returncode != 0
+    assert not work.asked("turn/interrupt")
 
 
 def test_codex_to_claude(work):
@@ -310,27 +405,34 @@ def test_codex_to_claude(work):
 @pytest.mark.parametrize("agent", [None, "both"])
 def test_unclear_sender_sends_nothing(work, agent):
     assert work.run(agent, "send", "codex", THREAD).returncode != 0
-    assert not work.queued
+    assert work.nothing_sent
 
 
 @pytest.mark.parametrize("body", ["", " \n "])
 def test_empty_text_is_refused(work, body):
     assert work.run("claude", "send", "codex", THREAD, body=body).returncode != 0
-    assert not work.queued
+    assert work.nothing_sent
 
 
 def test_codex_refusal_is_reported(work):
-    work.configure(queue_exit=1)
-    assert work.run("claude", "send", "codex", THREAD).returncode != 0
+    work.configure(refuses={"turn/start": "not now"})
+    result = work.run("claude", "send", "codex", THREAD)
+    assert result.returncode != 0
+    assert "not now" in result.stderr
 
 
 @pytest.mark.parametrize(
-    "config", [{"thread_folder": "/tmp"}, {"unknown_thread": True}, {"silent": True}]
+    "config",
+    [
+        {"thread_folder": "/tmp"},
+        {"refuses": {"thread/read": "unknown"}},
+        {"silent_on": "thread/read"},
+    ],
 )
 def test_unverified_thread_gets_nothing(work, config):
     work.configure(**config)
     assert work.run("claude", "send", "codex", THREAD).returncode != 0
-    assert not work.queued
+    assert work.nothing_sent
 
 
 @pytest.mark.parametrize(
@@ -418,13 +520,12 @@ def test_codex_thread_for_a_worktree_stays_in_the_project(work, worktree, option
         "claude", "open", "codex", "--name", "Task", *options, folder=worktree
     )
     assert result.returncode == 0, result.stderr
-    args = work.new_threads[0]
-    assert args[args.index("-C") + 1] == str(work.project)
-    assert args.count("--add-dir") == len(options)
-    if options:
-        assert args[args.index("--add-dir") + 1] == str(worktree)
-    assert f"Work in the git worktree {worktree}," in work.queued[0]
-    assert BODY in work.queued[0]
+    (params,) = work.asked("thread/start")
+    assert params["cwd"] == str(work.project)
+    roots = {"sandbox_workspace_write.writable_roots": [str(worktree)]}
+    assert params["config"] == (roots if options else {})
+    assert f"Work in the git worktree {worktree}," in work.started[0]
+    assert BODY in work.started[0]
 
 
 def test_worktree_without_a_project_folder_is_used_directly(work):
@@ -437,9 +538,8 @@ def test_worktree_without_a_project_folder_is_used_directly(work):
         ).returncode
         == 0
     )
-    args = work.new_threads[0]
-    assert args[args.index("-C") + 1] == str(worktree)
-    assert "git worktree" not in work.queued[0]
+    assert work.asked("thread/start")[0]["cwd"] == str(worktree)
+    assert "git worktree" not in work.started[0]
 
 
 def test_other_folders_are_other_projects(work, worktree):
@@ -474,29 +574,28 @@ def test_inherited_git_settings_are_ignored(work, worktree):
 def test_open_codex(work):
     result = work.run("claude", "open", "codex", "--name", "Task")
     assert result.returncode == 0, result.stderr
-    assert THREAD in result.stdout
-    assert [(call["name"], call["args"][0]) for call in work.calls] == [
-        ("codex", "exec"),
-        ("open", "-g"),
-        ("codex", "queue"),
-    ]
-    assert BODY in work.queued[0]
-    assert "worktree" not in work.queued[0]
-    assert "--add-dir" not in work.new_threads[0]
-    assert "quoted" not in str(work.new_threads)
+    assert f"codex resume {THREAD}" in result.stdout
+    assert work.asked("thread/name/set") == [{"threadId": THREAD, "name": "Task"}]
+    assert work.started == [MESSAGE]
+    assert work.asked("thread/start")[0]["config"] == {}
     assert not list(work.project.iterdir())
 
 
 @pytest.mark.parametrize(
     "config",
-    [{"turn_end": "turn.failed"}, {"exec_exit": 1}, {"answer": "no"}, {"open_exit": 1}],
+    [
+        {"refuses": {"thread/start": "no"}},
+        {"refuses": {"turn/start": "no"}},
+        {"actual_sandbox": "dangerFullAccess"},
+    ],
 )
-def test_failed_thread_gets_no_work(work, config):
+def test_failed_thread_is_reported(work, config):
     work.configure(**config)
     result = work.run("claude", "open", "codex", "--name", "Task")
     assert result.returncode != 0
-    assert THREAD in result.stderr
-    assert not work.queued
+    assert "Created" not in result.stdout
+    if "actual_sandbox" in config:
+        assert work.nothing_sent
 
 
 FULL = ("workspace-write", "auto_review", "on-request")
@@ -535,8 +634,10 @@ def test_sandbox_restrictions_are_passed_on(work):
         )
     )
     work.run("codex", "open", "codex", "--name", "Task")
-    assert "sandbox_workspace_write.exclude_slash_tmp=true" in work.new_threads[0]
-    assert "sandbox_workspace_write.network_access=false" in work.new_threads[0]
+    assert work.asked("thread/start")[0]["config"] == {
+        "sandbox_workspace_write.exclude_slash_tmp": True,
+        "sandbox_workspace_write.network_access": False,
+    }
 
 
 def test_unreadable_codex_settings_give_the_safest(work):
@@ -664,277 +765,88 @@ def test_options_that_do_not_fit_are_refused(work, args):
     )
 
 
-# The hook
+# Codex's pictures and other files
 
 
-def test_change_alerts_until_confirmed(ready):
-    assert not ready.hook().stdout
-    result = ready.run("claude", "change", THREAD)
-    assert result.returncode == 0, result.stderr
-    alert = json.loads(ready.hook().stdout)["hookSpecificOutput"]["additionalContext"]
-    assert str(ready.change_file) in alert
-    assert "quoted" not in alert
-    assert ready.receipt not in alert
-    assert not ready.hook().stdout, "it alerts again only after a pause"
-    ready.state_file.write_text(json.dumps({"receipt": ready.receipt, "alerted_at": 0}))
-    assert ready.hook().stdout
-    ready.confirm()
-    ready.state_file.write_text(
-        json.dumps({**json.loads(ready.state_file.read_text()), "alerted_at": 0})
-    )
-    assert not ready.hook().stdout
-
-
-def test_only_the_exact_confirmation_counts(ready):
-    ready.run("claude", "change", THREAD)
-    old = ready.receipt
-    ready.hook(f"cat notes; echo 'change received {old}'")
-    ready.run("claude", "change", THREAD)
-    ready.confirm(old)
-    assert "confirmed" not in json.loads(ready.state_file.read_text())
-    ready.confirm()
-    assert json.loads(ready.state_file.read_text())["confirmed"] is True
-
-
-def test_same_text_again_is_a_new_change(ready):
-    ready.run("claude", "change", THREAD)
-    ready.confirm()
-    ready.run("claude", "change", THREAD)
-    assert ready.hook().stdout
-
-
-def test_other_threads_and_subagents_are_left_alone(ready):
-    ready.run("claude", "change", THREAD)
-    assert not ready.hook(thread=OTHER_SESSION).stdout
-    assert not ready.hook(agent_id="helper").stdout
-
-
-def test_clear_removes_only_your_own_change(ready):
-    ready.run("claude", "change", THREAD)
-    assert (
-        ready.run(
-            "claude", "change", THREAD, "--clear", session=OTHER_SESSION
-        ).returncode
-        != 0
-    )
-    assert ready.change_file.exists()
-    assert ready.run("claude", "change", THREAD, "--clear").returncode == 0
-    assert not ready.change_file.exists()
-
-
-def test_simultaneous_changes_leave_one_whole_change(ready):
-    with ThreadPoolExecutor(8) as pool:
-        list(
-            pool.map(
-                lambda number: ready.run("claude", "change", THREAD, body=str(number)),
-                range(8),
-            )
-        )
-    assert ready.change_file.read_text().count("Receipt:") == 1
-    assert not list(ready.change_file.parent.glob("*.new"))
-
-
-def test_slow_hook_cannot_bring_back_an_older_change(ready):
-    ready.run("claude", "change", THREAD)
-    with open(ready.change_file.with_suffix(".lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        slow = subprocess.Popen(
-            ["/bin/zsh", "-c", ready.hook_command()],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-            cwd=ready.project,
-        )
-        slow.stdin.write(ready.tool_call())
-        slow.stdin.close()
-        time.sleep(1)
-        ready.change_file.write_text(f"Newer change\n\nReceipt: {'b' * 16}\n")
-        confirmed = {"receipt": "b" * 16, "confirmed": True}
-        ready.state_file.write_text(json.dumps(confirmed))
-    assert slow.stdout.read() == ""
-    slow.stdout.close()
-    slow.wait(timeout=30)
-    assert json.loads(ready.state_file.read_text()) == confirmed
-
-
-def test_change_needs_claude_and_a_thread_in_this_folder(ready):
-    assert ready.run("codex", "change", THREAD).returncode != 0
-    ready.configure(thread_folder="/tmp", trust="trusted")
-    assert ready.run("claude", "change", THREAD).returncode != 0
-    assert not ready.change_file.exists()
-
-
-def test_change_says_that_the_hook_misses_other_worktrees(ready, worktree):
-    ready.configure(thread_folder=str(worktree), trust="trusted")
-    result = ready.run("claude", "change", THREAD)
-    assert result.returncode != 0
-    assert "Use send instead" in result.stderr
-
-
-def test_change_warns_when_the_hook_is_not_trusted(ready):
-    ready.configure()
-    assert "Warning" in ready.run("claude", "change", THREAD).stdout
-
-
-def test_damaged_change_is_reported(ready):
-    ready.change_file.write_text("no receipt")
-    result = ready.hook()
-    assert result.returncode != 0
-    assert "receipt" in result.stderr
-
-
-def test_links_are_never_followed(ready):
-    ready.run("claude", "change", THREAD)
-    precious = ready.root / "precious"
-    precious.write_text("keep")
-    for linked in (ready.state_file, ready.change_file):
-        linked.unlink(missing_ok=True)
-        linked.symlink_to(precious)
-        result = ready.hook()
-        assert (result.returncode, result.stdout) == (0, "")
-    assert ready.run("claude", "change", THREAD).returncode != 0
-    assert ready.run("claude", "change", THREAD, "--clear").returncode != 0
-    assert precious.read_text() == "keep"
-
-
-# Setup, check and removal
-
-
-def test_setup_is_repeatable_and_touches_only_codex_files(work):
-    result = work.run("codex", "setup")
-    assert result.returncode == 0, result.stderr
-    assert "[Open Codex settings](codex://settings)" in result.stdout
-    assert f"say hello to Codex thread {THREAD}\n" in result.stdout
-    settings = (work.project / ".codex/hooks.json").read_text()
-    assert "hello" not in work.run("claude", "setup").stdout
-    assert work.run(None, "setup").returncode == 0
-    assert (work.project / ".codex/hooks.json").read_text() == settings
-    assert [path.name for path in work.project.iterdir()] == [".codex"]
-
-
-def test_settings_hold_no_personal_paths(ready):
-    settings = (ready.project / ".codex/hooks.json").read_text()
-    assert str(ready.root) not in settings
-    assert str(ready.home) not in settings
-    assert str(SCRIPTS) not in settings
-
-
-def test_hook_works_in_a_copy_of_the_project(ready):
-    copy = ready.root / "copy"
-    shutil.copytree(ready.project, copy)
-    (copy / ".codex/agent-messaging" / f"{THREAD}.md").write_text(
-        f"Change\n\nReceipt: {'a' * 16}\n"
-    )
-    assert str(copy) in ready.hook(folder=copy).stdout
-    assert not ready.hook().stdout
-
-
-def test_hook_does_nothing_where_it_is_not_installed(ready):
-    ready.run("claude", "change", THREAD)
-    subfolder = ready.folder(f"{ready.project.name}/sub")
-    for folder in (subfolder, ready.home):
-        result = ready.hook(folder=folder)
-        assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
-
-
-def test_an_older_version_is_replaced(ready):
-    file = ready.project / ".codex/hooks.json"
-    current = file.read_text()
-    digest = re.search("[0-9a-f]{64}", current)[0]
-    file.write_text(current.replace(digest, "0" * 64))
-    ready.run("claude", "setup")
-    assert file.read_text() == current
-
-
-def test_edited_hook_is_noticed_and_does_not_run(ready):
-    script = ready.project / HOOK
-    script.write_text(script.read_text() + "\n# edited\n")
-    assert ready.run("claude", "check").returncode != 0
-    assert ready.hook().returncode != 0
-
-
-@pytest.mark.parametrize(
-    ("config", "expected"),
-    [
-        ({"trust": "trusted"}, "trusted and enabled"),
-        ({"trust": "trusted", "enabled": False}, "switched off"),
-        ({}, "codex://settings"),
-    ],
-)
-def test_check_reports_the_hook(ready, config, expected):
-    ready.configure(**config)
-    assert expected in ready.run("claude", "check").stdout
-
-
-def test_remove_leaves_nothing_behind(ready):
-    ready.run("claude", "change", THREAD)
-    ready.hook()
-    assert ready.run("claude", "remove").returncode == 0
-    assert not [path for path in ready.project.rglob("*") if path.is_file()]
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "python3 .codex/hooks/deploy_agent_messaging.py",
-        f"cat {HOOK}",
-        f"echo x && /usr/bin/python3 -I {HOOK}",
-    ],
-)
-def test_other_hooks_survive(work, command):
-    settings = {
-        "description": "é",
-        "hooks": {
-            "PostToolUse": [
-                {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}
-            ],
-            "Stop": [{"hooks": [{"type": "command", "command": "true"}]}],
-        },
+def picture_event(kind, path, at="2026-01-02T03:04:05.678Z"):
+    item = {
+        "ImageView": {"type": "ImageView", "path": path},
+        "made": {"type": "Extension", "savedPath": path},
+    }[kind]
+    return {
+        "timestamp": at,
+        "type": "event_msg",
+        "payload": {"type": "item_completed", "item": item},
     }
-    file = work.folder(f"{work.project.name}/.codex") / "hooks.json"
-    file.write_text(json.dumps(settings))
-    file.chmod(0o600)
-    work.run("claude", "setup")
-    assert file.stat().st_mode & 0o777 == 0o600
-    work.run("claude", "remove")
-    assert json.loads(file.read_text()) == settings
 
 
-def test_other_files_survive(work):
-    folder = work.folder(f"{work.project.name}/.codex/agent-messaging")
-    (folder / "notes.md").write_text("theirs")
-    (folder / ".gitignore").write_text("theirs")
-    work.run("claude", "setup")
-    result = work.run("claude", "remove")
-    assert "left alone" in result.stdout
-    assert sorted(path.name for path in folder.iterdir()) == [".gitignore", "notes.md"]
-    assert (folder / ".gitignore").read_text() == "theirs"
+def make(path, age=10):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x")
+    os.utime(path, (time.time() - age,) * 2)
+    return path
 
 
-def test_someone_elses_script_is_not_replaced(work):
-    script = work.folder(f"{work.project.name}/.codex/hooks") / "agent_messaging.py"
-    script.write_text("theirs")
-    assert work.run("claude", "setup").returncode != 0
-    assert work.run("claude", "remove").returncode != 0
-    assert script.read_text() == "theirs"
-    assert not (work.project / ".codex/hooks.json").exists()
+def watch(work, since=60, **options):
+    result = work.run(
+        "claude", "watch", THREAD, "--since", str(time.time() - since), **options
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
 
 
-def test_broken_settings_and_the_home_folder_are_refused(work):
-    file = work.folder(f"{work.project.name}/.codex") / "hooks.json"
-    file.write_text("{broken")
-    assert work.run("claude", "setup").returncode != 0
-    assert file.read_text() == "{broken"
-    assert work.run("claude", "setup", folder=work.home).returncode != 0
+def test_watch_shows_new_files_while_codex_works(work):
+    new, old = make(work.project / "a b.wav"), make(work.project / "old.png", age=100)
+    make(work.project / "notes.txt")
+    make(work.project / ".hidden/frame.png")
+    work.configure(states=["active"])
+    shown = watch(work)
+    assert f"file: {new}\n" in shown
+    assert str(old) not in shown and "notes" not in shown and ".hidden" not in shown
+    since = shown.split("--since ")[1].strip()
+    assert float(since) == pytest.approx(new.stat().st_mtime, abs=0.01)
 
 
-@pytest.mark.parametrize("link", [".codex", ".codex/agent-messaging"])
-def test_linked_folders_are_refused(work, link):
-    outside = work.folder("outside")
-    (outside / "keep").write_text("keep")
-    path = work.project / link
-    path.parent.mkdir(exist_ok=True)
-    path.symlink_to(outside)
-    assert work.run("claude", "setup").returncode != 0
-    assert work.run("claude", "remove").returncode != 0
-    assert [file.name for file in outside.iterdir()] == ["keep"]
+def test_watch_finds_pictures_outside_the_project(work):
+    made, seen = make(work.root / "made.png"), make(work.root / "looked at.png")
+    gone, check = work.root / "gone.png", make(work.server.folder / "check.png")
+    work.configure(
+        history=work.turns(
+            picture_event("made", str(made)),
+            picture_event("ImageView", seen.as_uri()),
+            picture_event("ImageView", gone.as_uri()),
+            picture_event("ImageView", check.as_uri()),
+            picture_event(
+                "ImageView",
+                make(work.root / "earlier.png").as_uri(),
+                "2020-01-02T03:04:05Z",
+            ),
+        )
+    )
+    since = time.time() - 1767323000  # just before the first three
+    assert watch(work, since) == (
+        f"picture: {made}\npicture: {seen}\nCodex has finished its turn.\n"
+    )
+
+
+def test_watch_waits_for_something_to_show(work):
+    work.configure(states=["active", "active", "idle"])
+    started = time.monotonic()
+    assert "Nothing new to show" in watch(work)
+    assert time.monotonic() - started > 3
+    assert len(work.asked("thread/read")) == 3
+
+
+def test_watch_does_not_show_a_file_that_is_still_being_written(work):
+    make(work.project / "render.png", age=0)
+    work.configure(states=["active", "active", "idle"])
+    assert "render.png" in watch(work)
+    assert len(work.asked("thread/read")) == 2
+
+
+def test_watch_looks_in_the_worktree_and_skips_ignored_files(work, worktree):
+    (worktree / ".gitignore").write_text("build/\n")
+    new, ignored = make(worktree / "ünï.png"), make(worktree / "build/x.png")
+    shown = watch(work, folder=worktree)
+    assert str(new) in shown
+    assert str(ignored) not in shown

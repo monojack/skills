@@ -5,7 +5,7 @@ Shared agent skills installable from GitHub with [`npx skills`](https://skills.s
 ## Skills
 
 - [`multipart-game-asset`](skills/multipart-game-asset/SKILL.md) plans and validates editable game assets, including customizable characters, clothing swaps, mechanisms and modular kits. Choose methods per part, review the foundation and fit, and follow the Tripo H3.5/P2.0 recipe for applicable generated parts.
-- [`agent-messaging`](skills/agent-messaging/SKILL.md): connect open Claude Code and Codex conversations in the same project on a Mac, so that they can message each other, open new conversations for parallel work, and change work that is already running, while the user watches in both desktop apps.
+- [`agent-messaging`](skills/agent-messaging/SKILL.md): connect open Claude Code and Codex conversations in the same project on a Mac, so that they can message and steer each other, open new conversations for parallel work, and show Codex's pictures and files in Claude's chat, while the user watches.
 - `gh-workflow-loop`: run a unified GitHub workflow from either starting point: implement an issue through a ready PR, or handle an existing PR's review feedback with pre-push rechecks and heartbeat monitoring.
 - `codebase-review`: perform a thorough whole-codebase review, consult relevant official framework documentation first, write findings under `reviews/`, and open GitHub issues for each actionable finding.
 - `cognitive-simplicity-review`: review a repository or subsystem for accidental cognitive complexity, maintain a scored evidence-led live report, and offer implementation and fresh re-review as separate opt-in phases.
