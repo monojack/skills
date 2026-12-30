@@ -9,7 +9,8 @@
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/monojack/claude-relay.git",
-        "path": "./plugins/claude-relay"
+        "path": "./plugins/claude-relay",
+        "sha": "53a2236d86c711a0a210ce110abaaaf46aaff612"
       },
       "policy": {
         "installation": "AVAILABLE",
